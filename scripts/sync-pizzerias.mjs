@@ -42,7 +42,10 @@ function guessBusinessType(name) {
     "marco's", "marcos", "casey's", "papa murphy", "mod pizza", "blaze pizza"
   ];
   if (chains.some((c) => n.includes(c))) return "chain";
-  const localMulti = ["glass nickel", "ian's pizza", "salvatore", "sugar river", "novanta", "rocky rococo", "falbo", "cranky pat", "wild tomato", "polito's"];
+  const localMulti = [
+    "glass nickel", "ian's pizza", "salvatore", "sugar river", "novanta",
+    "rocky rococo", "falbo", "cranky pat", "wild tomato", "polito's"
+  ];
   if (localMulti.some((c) => n.includes(c))) return "local-multi";
   return "local";
 }
@@ -56,7 +59,11 @@ async function run() {
 
   const res = await fetch(OVERPASS_URL, {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "Accept": "application/json",
+      "User-Agent": "WisconsinSliceMap/1.0 (https://github.com/catman101/wisconsin-slice-map)"
+    },
     body: "data=" + encodeURIComponent(OVERPASS_QUERY)
   });
 
@@ -78,14 +85,17 @@ async function run() {
     // Deduplicate: skip if same/similar name exists within 150 meters
     const isDuplicate = existing.some((p) => {
       const dist = haversineMeters(p.lat, p.lng, lat, lng);
-      const sameName = p.name.toLowerCase().includes(name.toLowerCase()) ||
+      const sameName =
+        p.name.toLowerCase().includes(name.toLowerCase()) ||
         name.toLowerCase().includes(p.name.toLowerCase());
       return dist < 150 && sameName;
     });
     if (isDuplicate) continue;
 
     const city = tags["addr:city"] || "Wisconsin";
-    const street = [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" ");
+    const street = [tags["addr:housenumber"], tags["addr:street"]]
+      .filter(Boolean)
+      .join(" ");
     const address = street
       ? `${street}, ${city}, WI ${tags["addr:postcode"] || ""}`.trim()
       : `${city}, WI`;
@@ -105,8 +115,13 @@ async function run() {
       phone: tags.phone || tags["contact:phone"] || "Not listed",
       hours: tags.opening_hours || "Call for hours",
       styles: ["Pizza"],
-      menuUrl: tags.website || tags["contact:website"] || `https://www.google.com/search?q=${encodeURIComponent(name + " " + city + " WI")}`,
-      facebookUrl: tags["contact:facebook"] || `https://www.facebook.com/search/top?q=${encodeURIComponent(name + " " + city + " WI")}`,
+      menuUrl:
+        tags.website ||
+        tags["contact:website"] ||
+        `https://www.google.com/search?q=${encodeURIComponent(name + " " + city + " WI")}`,
+      facebookUrl:
+        tags["contact:facebook"] ||
+        `https://www.facebook.com/search/top?q=${encodeURIComponent(name + " " + city + " WI")}`,
       reviews: []
     });
     added++;
