@@ -2,7 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 
 const PLACES_PATH = path.resolve("places.json");
-const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
+const OVERPASS_URLS = [
+  "https://overpass-api.de/api/interpreter",
+  "https://overpass.kumi.systems/api/interpreter",
+  "https://overpass.openstreetmap.ru/api/interpreter"
+];
 
 const OVERPASS_QUERY = `
 [out:json][timeout:60];
@@ -57,21 +61,39 @@ async function run() {
   console.log(`Loaded ${existing.length} existing pizzerias.`);
   console.log("Querying OpenStreetMap Overpass API for Wisconsin...");
 
-  const res = await fetch(OVERPASS_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Accept": "application/json",
-      "User-Agent": "WisconsinSliceMap/1.0 (https://github.com/catman101/wisconsin-slice-map)"
-    },
-    body: "data=" + encodeURIComponent(OVERPASS_QUERY)
-  });
+  let data = null;
+  let lastError = null;
 
-  if (!res.ok) {
-    throw new Error(`Overpass API returned ${res.status}`);
+  for (const url of OVERPASS_URLS) {
+    try {
+      console.log(`Trying ${url}...`);
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "Accept": "application/json",
+          "User-Agent": "WisconsinSliceMap/1.0 (https://github.com/catman101/wisconsin-slice-map)"
+        },
+        body: "data=" + encodeURIComponent(OVERPASS_QUERY)
+      });
+
+      if (!res.ok) {
+        throw new Error(`Overpass API returned ${res.status}`);
+      }
+
+      data = await res.json();
+      console.log(`Successfully fetched data from ${url}`);
+      break;
+    } catch (err) {
+      console.warn(`Failed with ${url}: ${err.message}`);
+      lastError = err;
+    }
   }
 
-  const data = await res.json();
+  if (!data) {
+    throw lastError || new Error("All Overpass API mirrors failed.");
+  }
+
   const elements = data.elements || [];
   let added = 0;
 
