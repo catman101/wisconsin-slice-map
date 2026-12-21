@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Wisconsin Slice Map — Statewide Pizzeria Directory</title>
+
+  <!-- Google Fonts: Playfair Display (serif) & Inter (sans) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet 1.9.4 CSS via cdnjs -->
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+  />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            parchment: "#f3eadc",
+            linen: "#faf5ec",
+            sand: "#e8dccb",
+            tanborder: "#d9cbb8",
+            espresso: "#2e241f",
+            walnut: "#463830",
+            muted: "#6b5c54",
+            terracotta: {
+              DEFAULT: "#b4532a",
+              dark: "#8f3f1e",
+            },
+            sage: {
+              DEFAULT: "#5a6b47",
+              bg: "#e9efe2",
+            },
+            amberbadge: {
+              DEFAULT: "#8a5a19",
+              bg: "#f5ebd8",
+            },
+            chainbadge: {
+              DEFAULT: "#6b5c54",
+              bg: "#eae3dc",
+            },
+          },
+          fontFamily: {
+            serif: ['"Playfair Display"', "Georgia", "serif"],
+            sans: ["Inter", "system-ui", "-apple-system", "sans-serif"],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    html {
+      scroll-behavior: smooth;
+      background-color: #f3eadc;
+      color: #2e241f;
+    }
+
+    body {
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      background-color: #f3eadc;
+      color: #2e241f;
+    }
+
+    /* Compact responsive map heights */
+    #pizza-map {
+      height: 280px;
+      width: 100%;
+      z-index: 10;
+      background-color: #e8dccb;
+    }
+
+    @media (min-width: 768px) {
+      #pizza-map {
+        height: 360px;
+      }
+    }
+
+    /* Custom Range Slider */
+    input[type="range"]#radiusSlider {
+      accent-color: #b4532a;
+      cursor: pointer;
+    }
+
+    /* Custom Leaflet Markers */
+    .pizza-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 9999px;
+      border: 2.5px solid #faf5ec;
+      box-shadow: 0 3px 10px rgba(46, 36, 31, 0.28);
+      font-size: 13px;
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .pizza-pin.local {
+      background-color: #5a6b47;
+    }
+
+    .pizza-pin.local-multi {
+      background-color: #b4532a;
+    }
+
+    .pizza-pin.chain {
+      background-color: #6b5c54;
+    }
+
+    .pizza-pin:hover,
+    .pizza-pin.active {
+      transform: scale(1.22);
+      box-shadow: 0 5px 16px rgba(180, 83, 42, 0.45);
+    }
+
+    /* Warm themed Leaflet Popup */
+    .leaflet-popup-content-wrapper {
+      background-color: #faf5ec;
+      color: #2e241f;
+      border: 1px solid #d9cbb8;
+      border-radius: 16px;
+      box-shadow: 0 12px 28px rgba(46, 36, 31, 0.16);
+      font-family: "Inter", system-ui, sans-serif;
+    }
+
+    .leaflet-popup-tip {
+      background-color: #faf5ec;
+    }
+
+    .leaflet-popup-content {
+      margin: 12px 14px;
+    }
+
+    /* Subtle scrollbar for drawer */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbbba6;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-orange-200 selection:text-espresso">
+
+  <!-- ===================================================================== -->
+  <!-- 1. Compact Header with Location Controls & 5–200 Mile Radius Slider   -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-40 bg-[#f3eadc]/95 backdrop-blur-md border-b border-tanborder">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 space-y-3">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <!-- Brand Title -->
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-terracotta text-linen flex items-center justify-center shadow-sm shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2L3 20l9-3 9 3L12 2z"></path>
+              <circle cx="12" cy="11" r="1"></circle>
+              <circle cx="9.5" cy="14.5" r="1"></circle>
+              <circle cx="14.5" cy="14.5" r="1"></circle>
+            </svg>
+          </div>
+          <div>
+            <h1 class="font-serif text-2xl sm:text-3xl font-bold tracking-tight text-espresso leading-tight">
+              Wisconsin Slice Map
+            </h1>
+            <p class="text-xs sm:text-sm text-muted">
+              60+ local favorites, regional staples &amp; national chains across the entire state of Wisconsin
+            </p>
+          </div>
+        </div>
+
+        <!-- Geolocation Button + Manual City Center Fallback -->
+        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+          <select
+            id="centerCitySelect"
+            aria-label="Choose reference location"
+            class="text-xs sm:text-sm font-medium bg-linen border border-tanborder text-espresso rounded-full px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-terracotta/25 focus:border-terracotta cursor-pointer shadow-sm"
+          >
+            <option value="madison">Center: Madison</option>
+            <option value="milwaukee">Center: Milwaukee</option>
+            <option value="green-bay">Center: Green Bay</option>
+            <option value="eau-claire">Center: Eau Claire</option>
+            <option value="la-crosse">Center: La Crosse</option>
+            <option value="appleton">Center: Appleton</option>
+            <option value="wausau">Center: Wausau</option>
+            <option value="kenosha">Center: Kenosha</option>
+            <option value="racine">Center: Racine</option>
+            <option value="door-county">Center: Door County</option>
+            <option value="superior">Center: Superior</option>
+            <option value="hudson">Center: Hudson</option>
+            <option value="stevens-point">Center: Stevens Point</option>
+            <option value="sheboygan">Center: Sheboygan</option>
+          </select>
+
+          <button
+            id="locateBtn"
+            type="button"
+            class="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-terracotta hover:bg-terracotta-dark text-linen text-xs sm:text-sm font-semibold shadow-sm transition active:scale-[0.98]"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s-8-4.5-8-11.8A8 8 0 0 1 12 2a8 8 0 0 1 8 8.2c0 7.3-8 11.8-8 11.8z"></path>
+              <circle cx="12" cy="10" r="3"></circle>
+            </svg>
+            <span id="locateBtnText">Use My Location</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Radius Slider Row -->
+      <div class="flex flex-col md:flex-row md:items-center gap-3 bg-linen/90 border border-tanborder rounded-2xl px-4 py-2.5">
+        <!-- Search by ZIP Code -->
+        <form id="zipSearchForm" class="flex items-center gap-1.5 shrink-0">
+          <label for="zipInput" class="sr-only">Search by ZIP Code</label>
+          <input
+            id="zipInput"
+            type="text"
+            inputmode="numeric"
+            maxlength="5"
+            placeholder="ZIP Code (e.g. 53703)"
+            class="w-36 sm:w-40 text-xs font-medium bg-parchment border border-tanborder text-espresso rounded-full px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-terracotta/25 focus:border-terracotta placeholder:text-muted/80"
+          />
+          <button
+            type="submit"
+            id="zipSearchBtn"
+            class="text-xs font-semibold px-3 py-1.5 rounded-full bg-espresso hover:bg-walnut text-linen transition shrink-0"
+          >
+            Search ZIP
+          </button>
+          <button
+            type="button"
+            id="resetAllBtn"
+            class="inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-full bg-sand hover:bg-tanborder text-espresso border border-tanborder transition shrink-0"
+            title="Reset search, filters, and show all Wisconsin pizzerias"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+              <path d="M3 3v5h5"></path>
+            </svg>
+            <span>Reset All / Show Statewide</span>
+          </button>
+        </form>
+
+        <div class="hidden md:block h-5 w-px bg-tanborder"></div>
+
+        <div class="flex items-center flex-1 gap-3">
+          <div class="flex items-center gap-2 shrink-0">
+            <label for="radiusSlider" class="text-xs font-bold uppercase tracking-wider text-walnut">
+              Radius:
+            </label>
+            <span id="radiusValueLabel" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-terracotta/15 text-terracotta-dark tabular-nums">
+              350 mi
+            </span>
+          </div>
+
+          <input
+            id="radiusSlider"
+            type="range"
+            min="5"
+            max="350"
+            step="5"
+            value="350"
+            class="flex-1 h-2 bg-sand rounded-lg"
+            aria-label="Search radius in miles"
+          />
+        </div>
+
+        <div class="flex items-center justify-between sm:justify-end gap-3 text-xs shrink-0">
+          <span id="headerVisibleCount" class="font-semibold text-espresso tabular-nums">
+            0 spots visible
+          </span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Vertical Editorial Container -->
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-16 space-y-10">
+
+    <!-- ===================================================================== -->
+    <!-- 2. "3 Featured Near You" Section                                      -->
+    <!-- ===================================================================== -->
+    <section aria-labelledby="featured-heading">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-5">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-widest text-terracotta">Closest Picks</span>
+          <h2 id="featured-heading" class="font-serif text-2xl sm:text-3xl font-bold text-espresso mt-0.5">
+            3 Featured Near You
+          </h2>
+        </div>
+        <p id="locationStatus" class="text-xs font-medium text-muted bg-linen border border-tanborder rounded-full px-3.5 py-1.5 inline-flex items-center gap-2 w-fit">
+          <span class="w-2 h-2 rounded-full bg-terracotta inline-block"></span>
+          Distances from Madison — Capitol Square
+        </p>
+      </div>
+
+      <div id="featuredGrid" class="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <!-- Populated dynamically via JS -->
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 3. Compact Interactive Leaflet Map (Esri World Street Map — No Key)   -->
+    <!-- ===================================================================== -->
+    <section id="map-section" class="scroll-mt-36" aria-labelledby="map-heading">
+      <div class="bg-linen border border-tanborder rounded-3xl overflow-hidden shadow-sm">
+        <div class="px-5 py-3.5 border-b border-tanborder flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <h2 id="map-heading" class="font-serif text-lg font-bold text-espresso">Explore on the Map</h2>
+            <span id="mapCountBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sand text-walnut">
+              0 locations
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-[11px] font-medium text-muted">
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-sage inline-block"></span>
+              Local Business
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-terracotta inline-block"></span>
+              Local &bull; Multi
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <span class="w-2.5 h-2.5 rounded-full bg-chainbadge inline-block"></span>
+              National Chain
+            </span>
+          </div>
+        </div>
+
+        <div id="pizza-map"></div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 4. Filter & Search Control Bar                                        -->
+    <!-- ===================================================================== -->
+    <section aria-label="Filter and search controls" class="space-y-4">
+      <div class="bg-linen border border-tanborder rounded-2xl p-4 shadow-sm space-y-3">
+        <!-- Top row: Search + City + Sort -->
+        <div class="flex flex-col md:flex-row md:items-center gap-3">
+          <div class="relative flex-1">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18.5a7.5 7.5 0 006.15-3.85z"></path>
+            </svg>
+            <input
+              id="searchInput"
+              type="text"
+              placeholder="Search by name, street, city, or pizza style..."
+              class="w-full pl-10 pr-4 py-2 text-sm rounded-full bg-parchment border border-tanborder text-espresso placeholder:text-muted/80 focus:outline-none focus:ring-2 focus:ring-terracotta/25 focus:border-terracotta transition"
+            />
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <select
+              id="citySelect"
+              aria-label="Filter by City or Area"
+              class="text-xs sm:text-sm font-medium bg-parchment border border-tanborder text-espresso rounded-full px-4 py-2 focus:outline-none focus:ring-2 focus:ring-terracotta/25 focus:border-terracotta cursor-pointer"
+            >
+              <option value="All">All Cities / Areas</option>
+            </select>
+
+            <select
+              id="statusSelect"
+              aria-label="Filter by Open or Closed status"
+              class="text-xs sm:text-sm font-medium bg-parchment border border-tanborder text-espresso rounded-full px-4 py-2 focus:outline-none focus:ring-2 focus:ring-terracotta/25 focus:border-terracotta cursor-pointer"
+            >
+              <option value="All">Status: All</option>
+              <option value="open">Open Now</option>
+              <option value="closed">Closed Now</option>
+            </select>
+
+            <select
+              id="sortSelect"
+              aria-label="Sort pizzerias"
+              class="text-xs sm:text-sm font-medium bg-parchment border border-tanborder text-espresso rounded-full px-4 py-2 focus:outline-none focus:ring-2 focus:ring-terracotta/25 focus:border-terracotta cursor-pointer"
+            >
+              <option value="nearest">Sort: Nearest (Closest–Farthest)</option>
+              <option value="open-first">Sort: Open Now First</option>
+              <option value="name">Sort: Name A–Z</option>
+              <option value="name-desc">Sort: Name Z–A</option>
+              <option value="rating">Sort: Highest Rated</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Bottom row: Business Type Filter Pills + Count -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
+          <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter by business type">
+            <button type="button" data-filter="All" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold transition bg-terracotta text-linen shadow-sm">
+              All
+            </button>
+            <button type="button" data-filter="local" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold transition bg-parchment text-walnut border border-tanborder hover:bg-sand">
+              Local Business
+            </button>
+            <button type="button" data-filter="local-multi" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold transition bg-parchment text-walnut border border-tanborder hover:bg-sand">
+              Local &bull; Multi
+            </button>
+            <button type="button" data-filter="chain" class="filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold transition bg-parchment text-walnut border border-tanborder hover:bg-sand">
+              National Chain
+            </button>
+          </div>
+
+          <p id="directoryCount" class="text-xs font-medium text-muted">
+            Showing 0 pizzerias
+          </p>
+        </div>
+      </div>
+
+      <!-- ===================================================================== -->
+      <!-- 5. Responsive Directory Grid                                          -->
+      <!-- ===================================================================== -->
+      <div id="directoryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+        <!-- Populated dynamically via JS -->
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Subtle Footer -->
+  <footer class="border-t border-tanborder bg-linen py-6 text-center text-xs text-muted">
+    <p class="max-w-6xl mx-auto px-4">
+      <strong class="font-serif text-espresso">Wisconsin Slice Map</strong> &middot;
+      Statewide Wisconsin pizzeria guide with ZIP code search. Map tiles &copy; Esri World Street Map. Reviews save locally in your browser.
+    </p>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- 6. Slide-Over Review Drawer                                           -->
+  <!-- ===================================================================== -->
+  <div id="reviewOverlay" class="fixed inset-0 bg-espresso/50 backdrop-blur-[2px] z-[1000] hidden opacity-0 transition-opacity duration-200"></div>
+  <aside
+    id="reviewDrawer"
+    class="fixed top-0 right-0 h-full w-full max-w-md bg-parchment z-[1010] shadow-2xl transform translate-x-full transition-transform duration-300 ease-out flex flex-col border-l border-tanborder"
+    aria-label="Reviews Drawer"
+  >
+    <!-- Drawer Header -->
+    <div class="px-6 py-4 bg-linen border-b border-tanborder flex items-start justify-between gap-3">
+      <div>
+        <div class="flex flex-wrap items-center gap-2 mb-1">
+          <span id="drawerBadge" class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full"></span>
+          <span id="drawerDistance" class="text-xs font-medium text-muted"></span>
+        </div>
+        <h2 id="drawerTitle" class="font-serif text-xl font-bold text-espresso leading-tight"></h2>
+        <div id="drawerRatingSummary" class="flex items-center gap-1.5 mt-1 text-sm"></div>
+      </div>
+      <button
+        id="closeDrawerBtn"
+        type="button"
+        class="p-2 rounded-full text-muted hover:text-espresso hover:bg-sand transition"
+        aria-label="Close reviews"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Drawer Scrollable Body -->
+    <div class="flex-1 overflow-y-auto custom-scroll p-6 space-y-6">
+      <!-- Review Submission Form -->
+      <form id="reviewForm" class="bg-linen border border-tanborder rounded-2xl p-4 space-y-3.5 shadow-sm">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-espresso">Leave a Review</h3>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sage-bg text-sage border border-sage/20">
+            Language Filter On
+          </span>
+        </div>
+
+        <!-- 1–5 Star Selector -->
+        <div>
+          <label class="block text-xs font-medium text-muted mb-1">Your Rating</label>
+          <div id="starSelector" class="flex items-center gap-1">
+            <button type="button" data-star="1" class="star-btn text-2xl text-amber-500 hover:scale-110 transition" aria-label="1 star">&#9733;</button>
+            <button type="button" data-star="2" class="star-btn text-2xl text-amber-500 hover:scale-110 transition" aria-label="2 stars">&#9733;</button>
+            <button type="button" data-star="3" class="star-btn text-2xl text-amber-500 hover:scale-110 transition" aria-label="3 stars">&#9733;</button>
+            <button type="button" data-star="4" class="star-btn text-2xl text-amber-500 hover:scale-110 transition" aria-label="4 stars">&#9733;</button>
+            <button type="button" data-star="5" class="star-btn text-2xl text-amber-500 hover:scale-110 transition" aria-label="5 stars">&#9733;</button>
+            <span id="selectedRatingLabel" class="ml-2 text-xs font-semibold text-walnut">5 / 5</span>
+          </div>
+        </div>
+
+        <div>
+          <label for="reviewerName" class="block text-xs font-medium text-muted mb-1">
+            Your Name <span class="opacity-75">(optional)</span>
+          </label>
+          <input
+            id="reviewerName"
+            type="text"
+            maxlength="40"
+            placeholder="Madison Local"
+            class="w-full px-3 py-2 text-sm rounded-xl border border-tanborder bg-parchment focus:bg-linen focus:outline-none focus:ring-2 focus:ring-terracotta/25 focus:border-terracotta text-espresso"
+          />
+        </div>
+
+        <div>
+          <label for="reviewComment" class="block text-xs font-medium text-muted mb-1">Your Comment</label>
+          <textarea
+            id="reviewComment"
+            rows="3"
+            required
+            placeholder="Share notes on the crust, sauce, or atmosphere..."
+            class="w-full px-3 py-2 text-sm rounded-xl border border-tanborder bg-parchment focus:bg-linen focus:outline-none focus:ring-2 focus:ring-terracotta/25 focus:border-terracotta resize-none text-espresso"
+          ></textarea>
+        </div>
+
+        <div id="filterWarning" class="hidden p-2.5 rounded-xl bg-red-100 border border-red-300 text-xs text-red-900 font-medium leading-relaxed"></div>
+
+        <button
+          type="submit"
+          class="w-full py-2.5 px-4 rounded-xl bg-terracotta hover:bg-terracotta-dark text-linen text-sm font-bold shadow-sm transition active:scale-[0.99]"
+        >
+          Post Review
+        </button>
+      </form>
+
+      <!-- Existing Reviews List -->
+      <div>
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-bold text-espresso">Community Reviews</h3>
+          <span id="drawerReviewCount" class="text-xs font-medium text-muted"></span>
+        </div>
+        <div id="reviewsList" class="space-y-3">
+          <!-- Populated dynamically via JS -->
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Leaflet 1.9.4 JS via cdnjs -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =======================================================================
+      // 1. Reference City Centers, Built-In WI ZIPs & 62-Pizzeria Dataset
+      // =======================================================================
+      const CITY_CENTERS = {
+        "madison": { lat: 43.0747, lng: -89.3841, label: "Madison" },
+        "milwaukee": { lat: 43.0389, lng: -87.9065, label: "Milwaukee" },
+        "green-bay": { lat: 44.5133, lng: -88.0133, label: "Green Bay" },
+        "eau-claire": { lat: 44.8113, lng: -91.4985, label: "Eau Claire" },
+        "la-crosse": { lat: 43.8014, lng: -91.2396, label: "La Crosse" },
+        "appleton": { lat: 44.2619, lng: -88.4154, label: "Appleton" },
+        "wausau": { lat: 44.9591, lng: -89.6301, label: "Wausau" },
+        "kenosha": { lat: 42.5847, lng: -87.8212, label: "Kenosha" },
+        "racine": { lat: 42.7261, lng: -87.7829, label: "Racine" },
+        "door-county": { lat: 45.1292, lng: -87.2465, label: "Door County (Fish Creek)" },
+        "superior": { lat: 46.7208, lng: -92.1041, label: "Superior" },
+        "hudson": { lat: 44.9747, lng: -92.7569, label: "Hudson" },
+        "stevens-point": { lat: 44.5236, lng: -89.5746, label: "Stevens Point" },
+        "sheboygan": { lat: 43.7508, lng: -87.7145, label: "Sheboygan" }
+      };
+
+      const WI_ZIP_LOOKUP = {
+        "53703": { lat: 43.0747, lng: -89.3841, label: "53703 (Madison)" },
+        "53202": { lat: 43.0445, lng: -87.8980, label: "53202 (Milwaukee)" },
+        "54304": { lat: 44.4962, lng: -88.0628, label: "54304 (Green Bay)" },
+        "54701": { lat: 44.8012, lng: -91.4985, label: "54701 (Eau Claire)" },
+        "54601": { lat: 43.8014, lng: -91.2396, label: "54601 (La Crosse)" },
+        "54401": { lat: 44.9591, lng: -89.6301, label: "54401 (Wausau)" },
+        "54911": { lat: 44.2619, lng: -88.4154, label: "54911 (Appleton)" },
+        "53140": { lat: 42.5847, lng: -87.8212, label: "53140 (Kenosha)" },
+        "53403": { lat: 42.7102, lng: -87.7985, label: "53403 (Racine)" },
+        "54880": { lat: 46.7208, lng: -92.1041, label: "54880 (Superior)" },
+        "54212": { lat: 45.1282, lng: -87.2458, label: "54212 (Fish Creek)" },
+        "54016": { lat: 44.9747, lng: -92.7569, label: "54016 (Hudson)" },
+        "54501": { lat: 45.6366, lng: -89.4121, label: "54501 (Rhinelander)" },
+        "53081": { lat: 43.7508, lng: -87.7145, label: "53081 (Sheboygan)" },
+        "53901": { lat: 43.5392, lng: -89.4626, label: "53901 (Portage)" },
+        "54481": { lat: 44.5236, lng: -89.5746, label: "54481 (Stevens Point)" },
+        "53545": { lat: 42.6815, lng: -89.0185, label: "53545 (Janesville)" },
+        "53590": { lat: 43.1836, lng: -89.2137, label: "53590 (Sun Prairie)" },
+        "53593": { lat: 42.9908, lng: -89.5332, label: "53593 (Verona)" },
+        "53562": { lat: 43.0972, lng: -89.5043, label: "53562 (Middleton)" }
+      };
+
+      // Loaded dynamically from ./places.json on startup
+      let INITIAL_PLACES = [];
+
+      // =======================================================================
+      // 2. State, Storage & Helper Utilities
+      // =======================================================================
+      const STORAGE_KEY = "wisconsin_slice_map_reviews_v1";
+      let places = [];
+      let userLocation = {
+        lat: CITY_CENTERS.madison.lat,
+        lng: CITY_CENTERS.madison.lng,
+        label: CITY_CENTERS.madison.label
+      };
+      let currentRadius = 350;
+      let currentFilter = "All";
+      let currentCity = "All";
+      let currentStatus = "All";
+      let currentSort = "nearest";
+      let searchQuery = "";
+      let activePlaceId = null;
+      let selectedRating = 5;
+      let map = null;
+      const markers = {};
+
+      const BLOCKED_WORDS = [
+        "fuck", "shit", "bitch", "asshole", "bastard", "damn",
+        "crap", "dick", "piss", "slut", "whore", "cunt", "idiot", "moron"
+      ];
+
+      // Inline SVG Icons
+      const FB_SVG = '<svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12c0-5.523-4.477-10-10-10S2 6.477 2 12c0 4.991 3.657 9.128 8.438 9.878v-6.987h-2.54V12h2.54V9.797c0-2.506 1.492-3.89 3.777-3.89 1.094 0 2.238.195 2.238.195v2.46h-1.26c-1.243 0-1.63.771-1.63 1.562V12h2.773l-.443 2.89h-2.33v6.988C18.343 21.128 22 16.991 22 12z"/></svg>';
+      const MAP_DIR_SVG = '<svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg>';
+      const WAZE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="11" r="7"></circle><circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle><circle cx="10" cy="10" r="1" fill="currentColor"></circle><circle cx="14" cy="10" r="1" fill="currentColor"></circle></svg>';
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function loadPlacesWithSavedReviews() {
+        let saved = {};
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) saved = JSON.parse(raw) || {};
+        } catch (err) {
+          saved = {};
+        }
+        return INITIAL_PLACES.map(function (p) {
+          const extra = Array.isArray(saved[p.id]) ? saved[p.id] : [];
+          return Object.assign({}, p, {
+            reviews: p.reviews.concat(extra)
+          });
+        });
+      }
+
+      function saveNewReview(placeId, review) {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const saved = raw ? JSON.parse(raw) || {} : {};
+          if (!Array.isArray(saved[placeId])) {
+            saved[placeId] = [];
+          }
+          saved[placeId].push(review);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+        } catch (err) {
+          // Ignore storage quota errors
+        }
+      }
+
+      function haversineMiles(lat1, lng1, lat2, lng2) {
+        const R = 3958.8;
+        const toRad = function (deg) { return (deg * Math.PI) / 180; };
+        const dLat = toRad(lat2 - lat1);
+        const dLng = toRad(lng2 - lng1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+          Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function getDistance(place) {
+        return haversineMiles(userLocation.lat, userLocation.lng, place.lat, place.lng);
+      }
+
+      function getAverageRating(place) {
+        if (!place.reviews || place.reviews.length === 0) return 0;
+        const sum = place.reviews.reduce(function (acc, r) { return acc + Number(r.rating || 0); }, 0);
+        return sum / place.reviews.length;
+      }
+
+      function getBadgeMeta(businessType) {
+        if (businessType === "local") {
+          return {
+            label: "Local Business",
+            classes: "bg-sage-bg text-sage border border-sage/20"
+          };
+        }
+        if (businessType === "local-multi") {
+          return {
+            label: "Local • Multi",
+            classes: "bg-amberbadge-bg text-amberbadge border border-amberbadge/25"
+          };
+        }
+        return {
+          label: "National Chain",
+          classes: "bg-chainbadge-bg text-chainbadge border border-chainbadge/25"
+        };
+      }
+
+      function renderStars(avg) {
+        const rounded = Math.round(avg);
+        let out = "";
+        for (let i = 1; i <= 5; i++) {
+          out += '<span class="' + (i <= rounded ? "text-amber-500" : "text-tanborder") + '">&#9733;</span>';
+        }
+        return out;
+      }
+
+      function findFlaggedWords(text) {
+        const lower = text.toLowerCase();
+        return BLOCKED_WORDS.filter(function (word) {
+          const regex = new RegExp("\\b" + word + "\\b", "i");
+          return regex.test(lower);
+        });
+      }
+
+      function getGoogleMapsDirUrl(place) {
+        return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(place.lat + "," + place.lng);
+      }
+
+      function getWazeUrl(place) {
+        return "https://waze.com/ul?ll=" + encodeURIComponent(place.lat + "," + place.lng) + "&navigate=yes";
+      }
+
+      // Parse time string like "4:30 PM" into minutes since midnight
+      function parseTimeToMinutes(timeStr) {
+        const match = String(timeStr).trim().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i);
+        if (!match) return null;
+        let hours = parseInt(match[1], 10);
+        const mins = match[2] ? parseInt(match[2], 10) : 0;
+        const period = match[3].toUpperCase();
+        if (period === "PM" && hours !== 12) hours += 12;
+        if (period === "AM" && hours === 12) hours = 0;
+        return hours * 60 + mins;
+      }
+
+      // Determine if a place is open right now based on its `hours` string & local clock
+      function isOpenNow(hoursStr) {
+        if (!hoursStr || typeof hoursStr !== "string") return false;
+        const now = new Date();
+        const dayIndex = now.getDay(); // 0=Sun..6=Sat
+        const currentMins = now.getHours() * 60 + now.getMinutes();
+        const dayNames = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+        const todayName = dayNames[dayIndex];
+
+        function expandDayPart(part) {
+          const cleaned = part.toLowerCase().replace(/\./g, "").trim();
+          if (cleaned === "daily") return [0, 1, 2, 3, 4, 5, 6];
+          const rangeMatch = cleaned.match(/(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s*[–-]\s*(sun|mon|tue|wed|thu|fri|sat)[a-z]*/);
+          if (rangeMatch) {
+            const start = dayNames.indexOf(rangeMatch[1]);
+            const end = dayNames.indexOf(rangeMatch[2]);
+            const out = [];
+            let i = start;
+            while (true) {
+              out.push(i);
+              if (i === end) break;
+              i = (i + 1) % 7;
+            }
+            return out;
+          }
+          const singleMatch = cleaned.match(/\b(sun|mon|tue|wed|thu|fri|sat)/);
+          return singleMatch ? [dayNames.indexOf(singleMatch[1])] : [];
+        }
+
+        const segments = hoursStr.split(";");
+        for (let i = 0; i < segments.length; i++) {
+          const seg = segments[i].trim();
+          if (!seg) continue;
+          const timeRangeMatch = seg.match(/(\d{1,2}(?::\d{2})?\s*(?:AM|PM))\s*[–-]\s*(\d{1,2}(?::\d{2})?\s*(?:AM|PM))/i);
+          const isClosedSeg = /closed/i.test(seg) && !timeRangeMatch;
+
+          const dayPrefix = timeRangeMatch ? seg.slice(0, timeRangeMatch.index) : seg.replace(/closed/i, "");
+          let appliesDays = [];
+          dayPrefix.split(/(?:,|&|\band\b)/i).forEach(function (part) {
+            appliesDays = appliesDays.concat(expandDayPart(part));
+          });
+
+          if (appliesDays.indexOf(dayIndex) === -1) continue;
+          if (isClosedSeg) return false;
+          if (!timeRangeMatch) continue;
+
+          const startMins = parseTimeToMinutes(timeRangeMatch[1]);
+          const endMins = parseTimeToMinutes(timeRangeMatch[2]);
+          if (startMins === null || endMins === null) continue;
+
+          // Handle overnight hours (e.g. 10:30 AM – 3:00 AM)
+          if (endMins < startMins) {
+            if (currentMins >= startMins || currentMins <= endMins) return true;
+          } else {
+            if (currentMins >= startMins && currentMins <= endMins) return true;
+          }
+        }
+        return false;
+      }
+
+      function getOpenStatusBadgeHtml(place) {
+        const open = isOpenNow(place.hours);
+        if (open) {
+          return '<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-sage-bg text-sage border border-sage/20"><span class="w-1.5 h-1.5 rounded-full bg-sage inline-block"></span>Open Now</span>';
+        }
+        return '<span class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-sand text-muted border border-tanborder"><span class="w-1.5 h-1.5 rounded-full bg-muted inline-block"></span>Closed</span>';
+      }
+
+      // =======================================================================
+      // 3. Populate City Dropdown Dynamically
+      // =======================================================================
+      function populateCityDropdown() {
+        const citySelect = document.getElementById("citySelect");
+        const cities = Array.from(new Set(places.map(function (p) { return p.city; }))).sort();
+        cities.forEach(function (city) {
+          const opt = document.createElement("option");
+          opt.value = city;
+          opt.textContent = city;
+          citySelect.appendChild(opt);
+        });
+      }
+
+      // =======================================================================
+      // 4. Leaflet Map Initialization (Esri World Street Map — No API Key)
+      // =======================================================================
+      function initMap() {
+        map = L.map("pizza-map", {
+          center: [userLocation.lat, userLocation.lng],
+          zoom: 9,
+          scrollWheelZoom: false
+        });
+
+        L.tileLayer(
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+          {
+            attribution: "Tiles &copy; Esri &mdash; Source: Esri, DeLorme, NAVTEQ, USGS",
+            maxZoom: 18
+          }
+        ).addTo(map);
+
+        setTimeout(function () {
+          map.invalidateSize();
+        }, 200);
+
+        window.addEventListener("resize", function () {
+          if (map) map.invalidateSize();
+        });
+      }
+
+      function buildPopupHtml(place) {
+        const badge = getBadgeMeta(place.businessType);
+        const avg = getAverageRating(place).toFixed(1);
+        const dist = getDistance(place).toFixed(1);
+        return (
+          '<div class="min-w-[230px] max-w-[270px] space-y-2">' +
+            '<div class="flex items-start justify-between gap-2">' +
+              '<div class="flex flex-wrap items-center gap-1">' +
+                '<span class="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full ' + badge.classes + '">' +
+                  escapeHtml(badge.label) +
+                '</span>' +
+                getOpenStatusBadgeHtml(place) +
+              '</div>' +
+              '<span class="text-[11px] font-semibold text-muted shrink-0">' + dist + ' mi</span>' +
+            '</div>' +
+            '<div>' +
+              '<h3 class="font-serif text-base font-bold text-espresso leading-snug">' + escapeHtml(place.name) + '</h3>' +
+              '<p class="text-[11px] text-muted">' + escapeHtml(place.city) + ' &middot; <span class="text-amber-500">&#9733;</span> <strong class="text-espresso">' + avg + '</strong> (' + place.reviews.length + ')</p>' +
+            '</div>' +
+            '<p class="text-[11px] text-walnut leading-relaxed">' + escapeHtml(place.address) + '</p>' +
+            '<p class="text-[11px] text-muted">' + escapeHtml(place.phone) + '</p>' +
+            '<div class="flex flex-wrap items-center gap-1.5 pt-1">' +
+              '<a href="' + escapeHtml(place.menuUrl) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-espresso text-linen hover:bg-walnut transition">Menu / Site</a>' +
+              '<a href="' + escapeHtml(place.facebookUrl) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Facebook Page" class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-[#1877F2] text-white hover:opacity-90 transition">' + FB_SVG + '</a>' +
+              '<a href="' + escapeHtml(getGoogleMapsDirUrl(place)) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Google Maps Directions" class="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-full bg-parchment border border-tanborder text-espresso hover:bg-sand transition">' + MAP_DIR_SVG + '<span>Map</span></a>' +
+              '<a href="' + escapeHtml(getWazeUrl(place)) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Waze Directions" class="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-full bg-parchment border border-tanborder text-espresso hover:bg-sand transition">' + WAZE_SVG + '<span>Waze</span></a>' +
+            '</div>' +
+            '<button type="button" data-open-reviews="' + escapeHtml(place.id) + '" class="w-full mt-1 py-1.5 rounded-lg bg-terracotta hover:bg-terracotta-dark text-linen text-[11px] font-semibold transition">Read &amp; Write Reviews</button>' +
+          '</div>'
+        );
+      }
+
+      function renderMarkers(filteredPlaces) {
+        if (!map) return;
+
+        Object.keys(markers).forEach(function (id) {
+          map.removeLayer(markers[id]);
+          delete markers[id];
+        });
+
+        filteredPlaces.forEach(function (place) {
+          const icon = L.divIcon({
+            className: "custom-leaflet-div-icon",
+            html: '<div class="pizza-pin ' + place.businessType + '" title="' + escapeHtml(place.name) + '">&#127829;</div>',
+            iconSize: [30, 30],
+            iconAnchor: [15, 15],
+            popupAnchor: [0, -14]
+          });
+
+          const marker = L.marker([place.lat, place.lng], { icon: icon }).addTo(map);
+          marker.bindPopup(buildPopupHtml(place), { maxWidth: 290 });
+          marker.on("popupopen", function () {
+            const btn = document.querySelector('[data-open-reviews="' + place.id + '"]');
+            if (btn) {
+              btn.addEventListener("click", function (e) {
+                e.stopPropagation();
+                openReviewDrawer(place.id);
+              });
+            }
+          });
+          markers[place.id] = marker;
+        });
+
+        document.getElementById("mapCountBadge").textContent =
+          filteredPlaces.length + (filteredPlaces.length === 1 ? " location" : " locations");
+      }
+
+      function focusPlaceOnMap(placeId) {
+        const place = places.find(function (p) { return p.id === placeId; });
+        if (!place || !map) return;
+
+        const mapSection = document.getElementById("map-section");
+        if (mapSection) {
+          mapSection.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+
+        setTimeout(function () {
+          map.invalidateSize();
+          map.setView([place.lat, place.lng], 13, { animate: true });
+          const marker = markers[place.id];
+          if (marker) {
+            marker.openPopup();
+          }
+        }, 250);
+      }
+
+      // =======================================================================
+      // 5. Card Builder (Shared by Featured & Directory Grids)
+      // =======================================================================
+      function createPlaceCardHtml(place, isFeatured) {
+        const badge = getBadgeMeta(place.businessType);
+        const avg = getAverageRating(place);
+        const dist = getDistance(place).toFixed(1);
+        const stylesHtml = place.styles
+          .map(function (s) {
+            return '<span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-sand/70 text-walnut">' + escapeHtml(s) + '</span>';
+          })
+          .join("");
+
+        return (
+          '<article data-card-id="' + escapeHtml(place.id) + '" class="group cursor-pointer bg-linen border border-tanborder rounded-2xl p-5 shadow-sm hover:shadow-md hover:border-terracotta/50 transition flex flex-col justify-between gap-4">' +
+            '<div class="space-y-3">' +
+              '<div class="flex items-start justify-between gap-2">' +
+                '<div class="flex flex-wrap items-center gap-1.5">' +
+                  '<span class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full ' + badge.classes + '">' +
+                    escapeHtml(badge.label) +
+                  '</span>' +
+                  getOpenStatusBadgeHtml(place) +
+                '</div>' +
+                '<span class="text-xs font-semibold text-terracotta whitespace-nowrap shrink-0">' + dist + ' mi</span>' +
+              '</div>' +
+
+              '<div>' +
+                '<h3 class="font-serif text-lg font-bold text-espresso group-hover:text-terracotta transition leading-snug">' +
+                  escapeHtml(place.name) +
+                '</h3>' +
+                '<div class="flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-1 text-xs text-muted">' +
+                  '<span class="font-medium text-walnut">' + escapeHtml(place.city) + '</span>' +
+                  '<span>&middot;</span>' +
+                  '<span class="inline-flex items-center gap-1">' +
+                    '<span class="text-sm leading-none">' + renderStars(avg) + '</span>' +
+                    '<strong class="text-espresso">' + avg.toFixed(1) + '</strong>' +
+                    '<span>(' + place.reviews.length + ')</span>' +
+                  '</span>' +
+                '</div>' +
+              '</div>' +
+
+              '<div class="flex flex-wrap gap-1.5">' + stylesHtml + '</div>' +
+
+              '<div class="space-y-1 text-xs text-muted pt-1 border-t border-tanborder/60">' +
+                '<p class="text-walnut leading-relaxed">' + escapeHtml(place.address) + '</p>' +
+                '<p>' + escapeHtml(place.phone) + '</p>' +
+                '<p class="line-clamp-2">' + escapeHtml(place.hours) + '</p>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="space-y-2.5 pt-1">' +
+              '<div class="flex flex-wrap items-center gap-1.5">' +
+                '<a href="' + escapeHtml(place.menuUrl) + '" target="_blank" rel="noopener noreferrer" class="action-link text-xs font-semibold px-3 py-1.5 rounded-full bg-espresso text-linen hover:bg-walnut transition">Menu / Site</a>' +
+                '<a href="' + escapeHtml(place.facebookUrl) + '" target="_blank" rel="noopener noreferrer" title="Open Facebook Page" aria-label="Open Facebook Page for ' + escapeHtml(place.name) + '" class="action-link inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#1877F2] text-white hover:opacity-90 transition">' + FB_SVG + '</a>' +
+                '<a href="' + escapeHtml(getGoogleMapsDirUrl(place)) + '" target="_blank" rel="noopener noreferrer" title="Google Maps Directions" class="action-link inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-full bg-parchment border border-tanborder text-espresso hover:bg-sand transition">' + MAP_DIR_SVG + '<span>Directions</span></a>' +
+                '<a href="' + escapeHtml(getWazeUrl(place)) + '" target="_blank" rel="noopener noreferrer" title="Waze Directions" class="action-link inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-full bg-parchment border border-tanborder text-espresso hover:bg-sand transition">' + WAZE_SVG + '<span>Waze</span></a>' +
+              '</div>' +
+
+              '<div class="flex items-center gap-2">' +
+                '<button type="button" data-map-focus="' + escapeHtml(place.id) + '" class="action-btn flex-1 text-xs font-semibold py-2 px-3 rounded-xl bg-parchment border border-tanborder text-espresso hover:bg-sand transition">Show on Map</button>' +
+                '<button type="button" data-review-open="' + escapeHtml(place.id) + '" class="action-btn flex-1 text-xs font-semibold py-2 px-3 rounded-xl ' + (isFeatured ? 'bg-terracotta text-linen hover:bg-terracotta-dark' : 'bg-terracotta/10 text-terracotta-dark hover:bg-terracotta hover:text-linen') + ' transition">Reviews (' + place.reviews.length + ')</button>' +
+              '</div>' +
+            '</div>' +
+          '</article>'
+        );
+      }
+
+      function wireCardEvents(container) {
+        container.querySelectorAll(".action-link").forEach(function (link) {
+          link.addEventListener("click", function (e) {
+            e.stopPropagation();
+          });
+        });
+
+        container.querySelectorAll("[data-map-focus]").forEach(function (btn) {
+          btn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            focusPlaceOnMap(btn.getAttribute("data-map-focus"));
+          });
+        });
+
+        container.querySelectorAll("[data-review-open]").forEach(function (btn) {
+          btn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            openReviewDrawer(btn.getAttribute("data-review-open"));
+          });
+        });
+
+        container.querySelectorAll("[data-card-id]").forEach(function (card) {
+          card.addEventListener("click", function () {
+            openReviewDrawer(card.getAttribute("data-card-id"));
+          });
+        });
+      }
+
+      // =======================================================================
+      // 6. Filtering, Sorting & Rendering
+      // =======================================================================
+      function getFilteredPlaces() {
+        const q = searchQuery.trim().toLowerCase();
+        return places
+          .filter(function (p) {
+            if (getDistance(p) > currentRadius) return false;
+            if (currentFilter !== "All" && p.businessType !== currentFilter) return false;
+            if (currentCity !== "All" && p.city !== currentCity) return false;
+            if (currentStatus === "open" && !isOpenNow(p.hours)) return false;
+            if (currentStatus === "closed" && isOpenNow(p.hours)) return false;
+            if (!q) return true;
+            const hay = (
+              p.name + " " + p.city + " " + p.address + " " + p.styles.join(" ")
+            ).toLowerCase();
+            return hay.indexOf(q) !== -1;
+          })
+          .sort(function (a, b) {
+            if (currentSort === "nearest") return getDistance(a) - getDistance(b);
+            if (currentSort === "open-first") {
+              const aOpen = isOpenNow(a.hours) ? 1 : 0;
+              const bOpen = isOpenNow(b.hours) ? 1 : 0;
+              if (bOpen !== aOpen) return bOpen - aOpen;
+              return getDistance(a) - getDistance(b);
+            }
+            if (currentSort === "rating") return getAverageRating(b) - getAverageRating(a);
+            if (currentSort === "name-desc") return b.name.localeCompare(a.name);
+            return a.name.localeCompare(b.name);
+          });
+      }
+
+      function renderFeatured() {
+        const featuredGrid = document.getElementById("featuredGrid");
+        const withinRadius = places
+          .filter(function (p) { return getDistance(p) <= currentRadius; })
+          .sort(function (a, b) { return getDistance(a) - getDistance(b); })
+          .slice(0, 3);
+
+        if (withinRadius.length === 0) {
+          featuredGrid.innerHTML =
+            '<div class="col-span-full bg-linen border border-tanborder rounded-2xl p-6 text-center text-sm text-muted space-y-2">' +
+              '<p>No pizzerias found within ' + currentRadius + ' miles.</p>' +
+              '<button type="button" data-reset-filters="true" class="text-xs font-semibold px-3.5 py-1.5 rounded-full bg-terracotta text-linen hover:bg-terracotta-dark transition">Reset Filters &amp; Show All WI</button>' +
+            '</div>';
+          featuredGrid.querySelectorAll("[data-reset-filters]").forEach(function (btn) {
+            btn.addEventListener("click", resetAllFilters);
+          });
+          return;
+        }
+
+        featuredGrid.innerHTML = withinRadius
+          .map(function (p) { return createPlaceCardHtml(p, true); })
+          .join("");
+        wireCardEvents(featuredGrid);
+      }
+
+      function renderDirectoryAndMap() {
+        const filtered = getFilteredPlaces();
+        const directoryGrid = document.getElementById("directoryGrid");
+        const countEl = document.getElementById("directoryCount");
+        const headerCountEl = document.getElementById("headerVisibleCount");
+
+        headerCountEl.textContent = filtered.length + (filtered.length === 1 ? " spot" : " spots") + " visible";
+        countEl.textContent =
+          "Showing " + filtered.length + (filtered.length === 1 ? " pizzeria" : " pizzerias") +
+          " within " + currentRadius + " mi";
+
+        if (filtered.length === 0) {
+          directoryGrid.innerHTML =
+            '<div class="col-span-full bg-linen border border-tanborder rounded-2xl p-10 text-center space-y-3">' +
+              '<div>' +
+                '<p class="font-serif text-xl font-bold text-espresso">No pizzerias match your filters</p>' +
+                '<p class="text-sm text-muted mt-1">Try increasing the radius slider or resetting back to the entire state.</p>' +
+              '</div>' +
+              '<button type="button" data-reset-filters="true" class="inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-full bg-terracotta text-linen hover:bg-terracotta-dark shadow-sm transition">Reset All / Show Statewide</button>' +
+            '</div>';
+          directoryGrid.querySelectorAll("[data-reset-filters]").forEach(function (btn) {
+            btn.addEventListener("click", resetAllFilters);
+          });
+        } else {
+          directoryGrid.innerHTML = filtered
+            .map(function (p) { return createPlaceCardHtml(p, false); })
+            .join("");
+          wireCardEvents(directoryGrid);
+        }
+
+        renderMarkers(filtered);
+      }
+
+      // =======================================================================
+      // 7. Slide-Over Review Drawer Helpers
+      // =======================================================================
+      function updateStarSelector(rating) {
+        selectedRating = rating;
+        document.getElementById("selectedRatingLabel").textContent = rating + " / 5";
+        document.querySelectorAll(".star-btn").forEach(function (btn) {
+          const val = Number(btn.getAttribute("data-star"));
+          if (val <= rating) {
+            btn.classList.add("text-amber-500");
+            btn.classList.remove("text-tanborder");
+          } else {
+            btn.classList.remove("text-amber-500");
+            btn.classList.add("text-tanborder");
+          }
+        });
+      }
+
+      function renderDrawerReviews(place) {
+        const avg = getAverageRating(place);
+        document.getElementById("drawerRatingSummary").innerHTML =
+          '<span class="text-base leading-none">' + renderStars(avg) + '</span>' +
+          '<strong class="text-espresso">' + avg.toFixed(1) + '</strong>' +
+          '<span class="text-xs text-muted">(' + place.reviews.length + (place.reviews.length === 1 ? " review" : " reviews") + ')</span>';
+
+        document.getElementById("drawerReviewCount").textContent =
+          place.reviews.length + (place.reviews.length === 1 ? " review" : " reviews");
+
+        const listEl = document.getElementById("reviewsList");
+        if (place.reviews.length === 0) {
+          listEl.innerHTML = '<p class="text-xs text-muted italic">No reviews yet. Be the first to share a note!</p>';
+          return;
+        }
+
+        listEl.innerHTML = place.reviews
+          .slice()
+          .reverse()
+          .map(function (r) {
+            return (
+              '<div class="bg-linen border border-tanborder rounded-xl p-3.5 space-y-1.5">' +
+                '<div class="flex items-center justify-between gap-2">' +
+                  '<span class="text-xs font-bold text-espresso">' + escapeHtml(r.author) + '</span>' +
+                  '<span class="text-[11px] text-muted">' + escapeHtml(r.date) + '</span>' +
+                '</div>' +
+                '<div class="text-sm leading-none">' + renderStars(r.rating) + '</div>' +
+                '<p class="text-xs text-walnut leading-relaxed">' + escapeHtml(r.comment) + '</p>' +
+              '</div>'
+            );
+          })
+          .join("");
+      }
+
+      function openReviewDrawer(placeId) {
+        const place = places.find(function (p) { return p.id === placeId; });
+        if (!place) return;
+
+        activePlaceId = placeId;
+        const badge = getBadgeMeta(place.businessType);
+
+        const badgeEl = document.getElementById("drawerBadge");
+        badgeEl.textContent = badge.label;
+        badgeEl.className = "text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full " + badge.classes;
+
+        document.getElementById("drawerDistance").textContent = getDistance(place).toFixed(1) + " mi away";
+        document.getElementById("drawerTitle").textContent = place.name;
+        document.getElementById("filterWarning").classList.add("hidden");
+
+        updateStarSelector(5);
+        renderDrawerReviews(place);
+
+        const overlay = document.getElementById("reviewOverlay");
+        const drawer = document.getElementById("reviewDrawer");
+        overlay.classList.remove("hidden");
+        requestAnimationFrame(function () {
+          overlay.classList.remove("opacity-0");
+          drawer.classList.remove("translate-x-full");
+        });
+      }
+
+      function closeReviewDrawer() {
+        const overlay = document.getElementById("reviewOverlay");
+        const drawer = document.getElementById("reviewDrawer");
+        overlay.classList.add("opacity-0");
+        drawer.classList.add("translate-x-full");
+        setTimeout(function () {
+          overlay.classList.add("hidden");
+        }, 250);
+      }
+
+      // =======================================================================
+      // 8. Location Switching & Statewide Reset
+      // =======================================================================
+      function resetAllFilters() {
+        // Reset state variables
+        currentRadius = 350;
+        currentFilter = "All";
+        currentCity = "All";
+        currentStatus = "All";
+        currentSort = "nearest";
+        searchQuery = "";
+        userLocation = {
+          lat: 44.5,
+          lng: -89.5,
+          label: "Wisconsin (Statewide)"
+        };
+
+        // Reset input controls
+        document.getElementById("zipInput").value = "";
+        document.getElementById("searchInput").value = "";
+        document.getElementById("citySelect").value = "All";
+        document.getElementById("statusSelect").value = "All";
+        document.getElementById("sortSelect").value = "nearest";
+        document.getElementById("centerCitySelect").value = "madison";
+        document.getElementById("radiusSlider").value = "350";
+        document.getElementById("radiusValueLabel").textContent = "350 mi";
+        document.getElementById("locateBtnText").textContent = "Use My Location";
+
+        // Reset business-type filter pills back to "All"
+        document.querySelectorAll(".filter-pill").forEach(function (p) {
+          const isActive = p.getAttribute("data-filter") === "All";
+          p.className = isActive
+            ? "filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold transition bg-terracotta text-linen shadow-sm"
+            : "filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold transition bg-parchment text-walnut border border-tanborder hover:bg-sand";
+        });
+
+        // Update status message
+        document.getElementById("locationStatus").innerHTML =
+          '<span class="w-2 h-2 rounded-full bg-sage inline-block"></span>' +
+          'Showing all Wisconsin pizzerias statewide.';
+
+        // Re-render Featured, Directory & Map centered on Wisconsin
+        renderFeatured();
+        renderDirectoryAndMap();
+        if (map) {
+          map.invalidateSize();
+          map.setView([44.5, -89.5], 7, { animate: true });
+        }
+      }
+
+      function setReferenceLocation(lat, lng, label, isGps) {
+        userLocation = { lat: lat, lng: lng, label: label };
+        const statusEl = document.getElementById("locationStatus");
+        const dotColor = isGps ? "bg-sage" : "bg-terracotta";
+        statusEl.innerHTML =
+          '<span class="w-2 h-2 rounded-full ' + dotColor + ' inline-block"></span>' +
+          'Distances from ' + escapeHtml(label);
+
+        renderFeatured();
+        renderDirectoryAndMap();
+        if (map) {
+          map.invalidateSize();
+          map.setView([lat, lng], 9, { animate: true });
+        }
+      }
+
+      function requestUserLocation() {
+        const statusEl = document.getElementById("locationStatus");
+        const btnText = document.getElementById("locateBtnText");
+
+        if (!navigator.geolocation) {
+          statusEl.innerHTML =
+            '<span class="w-2 h-2 rounded-full bg-terracotta inline-block"></span>' +
+            'GPS unavailable — use the Center dropdown above';
+          return;
+        }
+
+        btnText.textContent = "Locating...";
+        navigator.geolocation.getCurrentPosition(
+          function (pos) {
+            btnText.textContent = "Location Updated";
+            setReferenceLocation(
+              pos.coords.latitude,
+              pos.coords.longitude,
+              "your current location",
+              true
+            );
+          },
+          function () {
+            btnText.textContent = "Use My Location";
+            statusEl.innerHTML =
+              '<span class="w-2 h-2 rounded-full bg-terracotta inline-block"></span>' +
+              'GPS blocked by browser/preview — using ' + escapeHtml(userLocation.label) + ' (pick any city above)';
+          },
+          { timeout: 8000 }
+        );
+      }
+
+      // =======================================================================
+      // 9. Event Listeners & Bootstrapping
+      // =======================================================================
+      function bindEvents() {
+        document.getElementById("locateBtn").addEventListener("click", requestUserLocation);
+        document.getElementById("resetAllBtn").addEventListener("click", resetAllFilters);
+
+        document.getElementById("zipSearchForm").addEventListener("submit", async function (e) {
+          e.preventDefault();
+          const rawZip = document.getElementById("zipInput").value.trim();
+          const statusEl = document.getElementById("locationStatus");
+          if (!/^\d{5}$/.test(rawZip)) {
+            statusEl.innerHTML =
+              '<span class="w-2 h-2 rounded-full bg-terracotta inline-block"></span>' +
+              'Please enter a valid 5-digit ZIP code';
+            return;
+          }
+
+          let found = WI_ZIP_LOOKUP[rawZip];
+          if (!found) {
+            try {
+              const res = await fetch("https://api.zippopotam.us/us/" + rawZip);
+              if (res.ok) {
+                const data = await res.json();
+                const placeInfo = data.places && data.places[0];
+                if (placeInfo) {
+                  found = {
+                    lat: parseFloat(placeInfo["latitude"]),
+                    lng: parseFloat(placeInfo["longitude"]),
+                    label: rawZip + " (" + placeInfo["place name"] + ")"
+                  };
+                }
+              }
+            } catch (err) {
+              // Fallback handled below
+            }
+          }
+
+          if (!found) {
+            statusEl.innerHTML =
+              '<span class="w-2 h-2 rounded-full bg-terracotta inline-block"></span>' +
+              'ZIP ' + escapeHtml(rawZip) + ' not found — try 53703, 53202, or 54304';
+            return;
+          }
+
+          // Snap radius slider to 20 miles when searching by ZIP code
+          currentRadius = 20;
+          document.getElementById("radiusSlider").value = "20";
+          document.getElementById("radiusValueLabel").textContent = "20 mi";
+          document.getElementById("locateBtnText").textContent = "Use My Location";
+          setReferenceLocation(found.lat, found.lng, found.label, false);
+        });
+
+        document.getElementById("centerCitySelect").addEventListener("change", function (e) {
+          const cityKey = e.target.value;
+          const center = CITY_CENTERS[cityKey];
+          if (center) {
+            document.getElementById("locateBtnText").textContent = "Use My Location";
+            setReferenceLocation(center.lat, center.lng, center.label, false);
+          }
+        });
+
+        document.getElementById("radiusSlider").addEventListener("input", function (e) {
+          currentRadius = Number(e.target.value);
+          document.getElementById("radiusValueLabel").textContent = currentRadius + " mi";
+          renderFeatured();
+          renderDirectoryAndMap();
+        });
+
+        document.getElementById("searchInput").addEventListener("input", function (e) {
+          searchQuery = e.target.value;
+          renderDirectoryAndMap();
+        });
+
+        document.getElementById("citySelect").addEventListener("change", function (e) {
+          currentCity = e.target.value;
+          renderDirectoryAndMap();
+        });
+
+        document.getElementById("statusSelect").addEventListener("change", function (e) {
+          currentStatus = e.target.value;
+          renderDirectoryAndMap();
+        });
+
+        document.getElementById("sortSelect").addEventListener("change", function (e) {
+          currentSort = e.target.value;
+          renderDirectoryAndMap();
+        });
+
+        document.querySelectorAll(".filter-pill").forEach(function (pill) {
+          pill.addEventListener("click", function () {
+            currentFilter = pill.getAttribute("data-filter");
+            document.querySelectorAll(".filter-pill").forEach(function (p) {
+              const isActive = p.getAttribute("data-filter") === currentFilter;
+              p.className = isActive
+                ? "filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold transition bg-terracotta text-linen shadow-sm"
+                : "filter-pill px-3.5 py-1.5 rounded-full text-xs font-semibold transition bg-parchment text-walnut border border-tanborder hover:bg-sand";
+            });
+            renderDirectoryAndMap();
+          });
+        });
+
+        document.getElementById("closeDrawerBtn").addEventListener("click", closeReviewDrawer);
+        document.getElementById("reviewOverlay").addEventListener("click", closeReviewDrawer);
+
+        document.querySelectorAll(".star-btn").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            updateStarSelector(Number(btn.getAttribute("data-star")));
+          });
+        });
+
+        document.getElementById("reviewForm").addEventListener("submit", function (e) {
+          e.preventDefault();
+          const place = places.find(function (p) { return p.id === activePlaceId; });
+          if (!place) return;
+
+          const nameInput = document.getElementById("reviewerName");
+          const commentInput = document.getElementById("reviewComment");
+          const warningEl = document.getElementById("filterWarning");
+
+          const author = nameInput.value.trim() || "Madison Local";
+          const comment = commentInput.value.trim();
+
+          const flagged = findFlaggedWords(author + " " + comment);
+          if (flagged.length > 0) {
+            warningEl.textContent =
+              "Please keep reviews respectful. Your post was paused because it contains flagged language (" +
+              flagged.join(", ") +
+              ").";
+            warningEl.classList.remove("hidden");
+            return;
+          }
+
+          warningEl.classList.add("hidden");
+          const newReview = {
+            author: author,
+            rating: selectedRating,
+            date: new Date().toLocaleDateString("en-US", { month: "short", year: "numeric" }),
+            comment: comment
+          };
+
+          place.reviews.push(newReview);
+          saveNewReview(place.id, newReview);
+
+          nameInput.value = "";
+          commentInput.value = "";
+          updateStarSelector(5);
+
+          renderDrawerReviews(place);
+          renderFeatured();
+          renderDirectoryAndMap();
+        });
+      }
+
+      window.onload = async function () {
+        try {
+          const res = await fetch("./places.json");
+          if (res.ok) {
+            INITIAL_PLACES = await res.json();
+          } else {
+            console.error("Failed to fetch places.json:", res.status);
+          }
+        } catch (err) {
+          console.error("Error loading places.json:", err);
+        }
+
+        places = loadPlacesWithSavedReviews();
+        populateCityDropdown();
+        initMap();
+        bindEvents();
+        renderFeatured();
+        renderDirectoryAndMap();
+      };
+    })();
+  </script>
+</body>
+</html>
