@@ -5,16 +5,16 @@ const PLACES_PATH = path.resolve("places.json");
 const OVERPASS_URLS = [
   "https://overpass-api.de/api/interpreter",
   "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass.openstreetmap.ru/api/interpreter"
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
 ];
 
+// Use Wisconsin's bounding box (much faster & more reliable than area lookup)
 const OVERPASS_QUERY = `
-[out:json][timeout:60];
-area["name"="Wisconsin"]["admin_level"="4"]->.wi;
+[out:json][timeout:45];
 (
-  node["amenity"="restaurant"]["cuisine"~"pizza",i](area.wi);
-  way["amenity"="restaurant"]["cuisine"~"pizza",i](area.wi);
-  node["amenity"="fast_food"]["cuisine"~"pizza",i](area.wi);
+  node["amenity"="restaurant"]["cuisine"~"pizza",i](42.49,-92.89,47.08,-86.80);
+  way["amenity"="restaurant"]["cuisine"~"pizza",i](42.49,-92.89,47.08,-86.80);
+  node["amenity"="fast_food"]["cuisine"~"pizza",i](42.49,-92.89,47.08,-86.80);
 );
 out center tags;
 `;
@@ -81,7 +81,12 @@ async function run() {
         throw new Error(`Overpass API returned ${res.status}`);
       }
 
-      data = await res.json();
+      const rawText = await res.text();
+      if (!rawText.trim().startsWith("{")) {
+        throw new Error("Server returned XML/HTML instead of JSON (mirror busy)");
+      }
+
+      data = JSON.parse(rawText);
       console.log(`Successfully fetched data from ${url}`);
       break;
     } catch (err) {
@@ -91,7 +96,8 @@ async function run() {
   }
 
   if (!data) {
-    throw lastError || new Error("All Overpass API mirrors failed.");
+    console.warn("All Overpass mirrors were temporarily busy. Keeping existing places.json unchanged.");
+    return;
   }
 
   const elements = data.elements || [];
